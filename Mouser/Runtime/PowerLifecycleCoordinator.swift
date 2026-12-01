@@ -14,11 +14,10 @@ final class PowerLifecycleCoordinator {
     init(
         notificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
         sleepNotifications: [Notification.Name] = [
-            NSWorkspace.screensDidSleepNotification,
             NSWorkspace.willSleepNotification,
         ],
         wakeNotifications: [Notification.Name] = [
-            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.didWakeNotification,
         ],
         onSleep: @escaping () -> Void,
         onWake: @escaping () -> Void

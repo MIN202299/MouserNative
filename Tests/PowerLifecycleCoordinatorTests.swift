@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @main
@@ -35,6 +36,28 @@ struct PowerLifecycleCoordinatorTests {
         precondition(sleepCount == 1, "Stopped coordinator must ignore sleep notifications")
         precondition(wakeCount == 1, "Stopped coordinator must ignore wake notifications")
 
+        verifySystemPowerNotifications()
         print("Power lifecycle coordinator tests passed")
+    }
+    private static func verifySystemPowerNotifications() {
+        let center = NotificationCenter()
+        var events: [String] = []
+        let coordinator = PowerLifecycleCoordinator(
+            notificationCenter: center,
+            onSleep: { events.append("sleep") },
+            onWake: { events.append("wake") }
+        )
+        coordinator.start()
+
+        center.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        center.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        precondition(events.isEmpty, "Display-only sleep must leave HID discovery running")
+
+        center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        center.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        precondition(events == ["sleep"], "Only system wake may resume after system sleep")
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        precondition(events == ["sleep", "wake"], "System wake must resume exactly once")
     }
 }

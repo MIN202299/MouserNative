@@ -28,6 +28,7 @@ final class DeviceManager {
     private var scanning = false
     private var isSuspended = false
     private var retryTask: Task<Void, Never>?
+    private var retryDelay: UInt64 = 3
     private var wakeTask: Task<Void, Never>?
 
     private init() {}
@@ -36,7 +37,6 @@ final class DeviceManager {
 
     func start() {
         guard !isSuspended, !scanning else { return }
-        scanning = true
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         IOHIDManagerSetDeviceMatching(manager, [kIOHIDVendorIDKey: HIDPP.vendorID] as CFDictionary)
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -46,19 +46,26 @@ final class DeviceManager {
             Task { @MainActor in manager.deviceAppeared(device) }
         }, context)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue as CFString)
-        IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        let result = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        guard result == kIOReturnSuccess else {
+            IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue as CFString)
+            IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+            print("[Mouser] HID manager open failed: \(result)")
+            scheduleRetryScan()
+            return
+        }
         hidManager = manager
+        scanning = true
         scan()
     }
 
     func scan() {
-        guard !isSuspended, handle == nil else { return }
+        guard !isSuspended, !connecting, handle == nil else { return }
+        // No match and synchronous open failures both leave us idle.
+        // An in-flight probe owns retries until it succeeds or fails.
+        defer { scheduleRetryScan() }
         let devices = HIDDiscovery.matchingDevices()
         print("[Mouser] Scan: \(devices.count) Logitech device(s) found")
-        if devices.isEmpty {
-            scheduleRetryScan()
-            return
-        }
         for device in devices {
             let candidate = HIDDeviceHandle(device: device)
             let usagePage = (IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsagePageKey as CFString) as? Int) ?? 0
@@ -70,6 +77,7 @@ final class DeviceManager {
     private func deviceAppeared(_ device: IOHIDDevice) {
         guard !isSuspended, handle == nil else { return }
         attemptConnection(to: device)
+        scheduleRetryScan()
     }
 
     private func attemptConnection(to device: IOHIDDevice) {
@@ -115,14 +123,26 @@ final class DeviceManager {
     }
 
     private func scheduleRetryScan() {
-        guard !isSuspended else { return }
-        retryTask?.cancel()
+        guard !isSuspended, !connecting, handle == nil, retryTask == nil else { return }
+        let delay = retryDelay
+        retryDelay = min(delay * 2, 30)
         retryTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled, !self.isSuspended,
-                  self.handle == nil, !self.connecting else { return }
-            self.scan()
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self.retryTask = nil
+            guard !self.isSuspended, self.handle == nil, !self.connecting else { return }
+            if self.scanning {
+                self.scan()
+            } else {
+                self.start()
+            }
         }
+    }
+
+    private func resetRetryScan() {
+        retryTask?.cancel()
+        retryTask = nil
+        retryDelay = 3
     }
 
     /// Probes HID++ and discovers features. Runs off-main via the session actor.
@@ -134,6 +154,7 @@ final class DeviceManager {
             await session.close()
             return false
         }
+        resetRetryScan()
         self.handle = handle
         self.session = session
 
@@ -186,8 +207,7 @@ final class DeviceManager {
         isSuspended = true
         wakeTask?.cancel()
         wakeTask = nil
-        retryTask?.cancel()
-        retryTask = nil
+        resetRetryScan()
         batteryTimer?.invalidate()
         batteryTimer = nil
 
@@ -240,9 +260,10 @@ final class DeviceManager {
         batteryTimer?.invalidate()
         batteryTimer = nil
         print("[Mouser] Disconnected")
-        Task { await session?.close() }
+        let oldSession = session
         session = nil
         handle = nil
+        Task { await oldSession?.close() }
         divertedCIDs = []
         heldButtons = []
         attemptedDevices = []
