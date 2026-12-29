@@ -3,7 +3,7 @@ import SwiftUI
 struct MenuBarContentView: View {
     @State private var deviceState = DeviceState.shared
     @State private var permissions = PermissionManager.shared
-    @Environment(\.openWindow) private var openWindow
+    @State private var notifier = Notifier.shared
 
     var body: some View {
         Group {
@@ -21,6 +21,14 @@ struct MenuBarContentView: View {
                 }
             } else {
                 Label(String(localized: "No mouse connected"), systemImage: "computermouse")
+            }
+
+            if ConfigStore.shared.lowBatteryAlertEnabled && notifier.access != .allowed && notifier.access != .checking {
+                Button {
+                    SettingsWindowController.show(tab: .battery)
+                } label: {
+                    Label("Set Up Battery Notifications…", systemImage: "bell.badge")
+                }
             }
 
             if !permissions.accessibilityGranted || !permissions.inputMonitoringGranted {
@@ -42,6 +50,12 @@ struct MenuBarContentView: View {
             }
 
             Divider()
+
+            Button("Check for Updates…") {
+                SettingsWindowController.show(tab: .general)
+                Task { await UpdateChecker.shared.check() }
+            }
+            .disabled(UpdateChecker.shared.state == .checking)
 
             Button {
                 NSApp.terminate(nil)

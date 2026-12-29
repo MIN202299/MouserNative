@@ -57,19 +57,102 @@ final class LoginItemManager {
 
 /// System notifications for action failures and low battery.
 @MainActor
+@Observable
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notifier()
 
-    private var authorized = false
+    enum Access { case checking, undecided, denied, quiet, allowed }
+    private(set) var access: Access = .checking
+    private(set) var errorMessage: String?
+    private(set) var requesting = false
+    private(set) var canDeliver = false
+    private var settingsTask: Task<Void, Never>?
 
     private override init() {
         super.init()
         UNUserNotificationCenter.current().delegate = self
     }
 
+    func refresh() async {
+        if let settingsTask {
+            await settingsTask.value
+            return
+        }
+        let task = Task { @MainActor in
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            apply(settings)
+            settingsTask = nil
+        }
+        settingsTask = task
+        await task.value
+    }
+
+    private func apply(_ settings: UNNotificationSettings) {
+        canDeliver = false
+        switch settings.authorizationStatus {
+        case .notDetermined: access = .undecided
+        case .authorized, .provisional:
+            let banners = settings.alertSetting == .enabled && settings.alertStyle != .none
+            access = banners ? .allowed : .quiet
+            canDeliver = banners || settings.notificationCenterSetting == .enabled
+        default: access = .denied
+        }
+    }
+
+    func refreshAndCheck() {
+        Task {
+            await refresh()
+            DeviceManager.shared.checkLowBattery()
+        }
+    }
+
     func requestAuthorizationIfNeeded() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            Task { @MainActor in self?.authorized = granted }
+        guard !requesting else { return }
+        requesting = true
+        Task {
+            defer { requesting = false }
+            await refresh()
+            if access == .undecided {
+                do {
+                    _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                    errorMessage = nil
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+                await refresh()
+            }
+            DeviceManager.shared.checkLowBattery()
+        }
+    }
+
+    func openSettings() {
+        let pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        let target = pane + "?id=" + (Bundle.main.bundleIdentifier ?? "")
+        if let url = URL(string: target), NSWorkspace.shared.open(url) { return }
+        if let fallback = URL(string: pane) { NSWorkspace.shared.open(fallback) }
+    }
+
+    func test() async -> Bool {
+        await refresh()
+        guard canDeliver else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = "Mouser"
+        content.body = String(localized: "This is a test of mouse battery notifications.")
+        content.sound = .default
+        do {
+            try await send(content, identifier: "batteryTest")
+            return true
+        } catch { return false }
+    }
+
+    private func send(_ content: UNNotificationContent, identifier: String) async throws {
+        do {
+            let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+            try await UNUserNotificationCenter.current().add(request)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+            throw error
         }
     }
 
@@ -82,8 +165,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(request)
     }
 
-    func notifyLowBattery(_ alert: LowBatteryAlertTracker.Alert, deviceName: String) {
-        guard ConfigStore.shared.lowBatteryAlertEnabled else { return }
+    func notifyLowBattery(_ alert: LowBatteryAlertTracker.Alert, deviceName: String) async throws {
         let device = deviceName.isEmpty ? String(localized: "Mouse") : deviceName
         let content = UNMutableNotificationContent()
         switch alert {
@@ -96,14 +178,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
         content.sound = .default
         // A fixed identifier replaces the previous low-battery banner instead of stacking.
-        let request = UNNotificationRequest(identifier: "lowBattery", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        try await send(content, identifier: "lowBattery")
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner]
+        [.banner, .list, .sound]
     }
 }

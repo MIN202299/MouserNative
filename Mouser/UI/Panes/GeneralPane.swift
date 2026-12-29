@@ -8,6 +8,12 @@ struct GeneralPane: View {
 
     var body: some View {
         Form {
+            Section {
+                UpdateRow()
+            } header: {
+                Text("Software Update")
+            }
+
             if let conflictName {
                 Section {
                     Label {
@@ -25,6 +31,7 @@ struct GeneralPane: View {
             }
 
             Section {
+                NotificationAccessRow()
                 ForEach(PrivacyPermission.allCases) { permission in
                     PermissionRow(
                         permission: permission,
@@ -62,6 +69,9 @@ struct GeneralPane: View {
                     }
                 }
                 .toggleStyle(.switch)
+                .onChange(of: config.notifyOnActionFailure) {
+                    if config.notifyOnActionFailure { Notifier.shared.requestAuthorizationIfNeeded() }
+                }
             } header: {
                 Text("System")
             }
@@ -110,5 +120,101 @@ struct GeneralPane: View {
     private var versionText: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         return AppVersionFormatter.aboutText(version: version)
+    }
+}
+
+private struct UpdateRow: View {
+    @State private var checker = UpdateChecker.shared
+
+    var body: some View {
+        LabeledContent {
+            VStack(alignment: .trailing, spacing: 6) {
+                if case .available = checker.state {
+                    Link("View Release", destination: UpdateChecker.releases)
+                } else if checker.state == .checking {
+                    ProgressView().controlSize(.small)
+                }
+                Button("Check for Updates…") { Task { await checker.check() } }
+                    .disabled(checker.state == .checking)
+            }
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Mouser " + AppVersionFormatter.sidebarText(version: checker.installed))
+                        .font(.headline)
+                    Group {
+                        switch checker.state {
+                        case .idle: Text("Checks GitHub Releases only when requested.")
+                        case .checking: Text("Checking for updates…")
+                        case .current: Text("Mouser is up to date.")
+                        case .failed: Text("Unable to check for updates. Try again later.")
+                        case .available(let tag):
+                            Text(String(format: String(localized: "New version available: %@"), tag))
+                        }
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            } icon: {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
+            }
+        }
+    }
+}
+
+struct NotificationAccessRow: View {
+    @State private var notifier = Notifier.shared
+    @State private var testing = false
+    @State private var sent = false
+
+    var body: some View {
+        LabeledContent {
+            switch notifier.access {
+            case .checking:
+                ProgressView().controlSize(.small)
+            case .undecided:
+                Button("Allow Notifications") { notifier.requestAuthorizationIfNeeded() }
+                    .disabled(notifier.requesting)
+                    .buttonStyle(.borderedProminent)
+            case .denied, .quiet:
+                Button("Open Settings…") { notifier.openSettings() }
+            case .allowed:
+                Button("Send Test Notification") {
+                    testing = true
+                    Task {
+                        sent = await notifier.test()
+                        testing = false
+                    }
+                }
+                .disabled(testing)
+            }
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Notifications").font(.body.weight(.medium))
+                    Group {
+                        switch notifier.access {
+                        case .checking: Text("Checking permission…")
+                        case .undecided: Text("Allow Mouser to send battery and action alerts.")
+                        case .denied: Text("In System Settings → Notifications → Mouser, turn on Allow Notifications.")
+                        case .quiet: Text("In Notifications → Mouser, choose Banners or Alerts to see reminders.")
+                        case .allowed:
+                            if sent { Text("Test submitted. If hidden, check Focus settings.") }
+                            else { Text("Notifications are allowed.") }
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    if let message = notifier.errorMessage { Text(message).foregroundStyle(.red) }
+                }
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: notifier.access == .allowed ? "bell.fill" : "bell.badge.fill")
+                    .foregroundStyle(notifier.access == .allowed ? Color.accentColor : .orange)
+            }
+        }
+        .onAppear { notifier.refreshAndCheck() }
+        .onChange(of: notifier.access) { sent = false }
     }
 }

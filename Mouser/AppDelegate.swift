@@ -40,7 +40,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         powerLifecycleCoordinator?.start()
 
-        Notifier.shared.requestAuthorizationIfNeeded()
+        if ConfigStore.shared.lowBatteryAlertEnabled || ConfigStore.shared.notifyOnActionFailure {
+            Notifier.shared.requestAuthorizationIfNeeded()
+        } else {
+            Notifier.shared.refreshAndCheck()
+        }
 
         if let conflict = OptionsPlusDetector.shared.conflictingAppName {
             Notifier.shared.notifyFailure(
@@ -78,6 +82,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             OnboardingWindowController.show()
         }
         return true
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Notifier.shared.refreshAndCheck()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

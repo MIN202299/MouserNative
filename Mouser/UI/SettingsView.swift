@@ -57,8 +57,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             SettingsSidebarView(selectedTab: $navigation.selectedTab)
-                .frame(width: 200)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 200, max: 200)
+                .navigationSplitViewColumnWidth(min: 190, ideal: 218, max: 260)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             SettingsDetailView(tab: activeTab)
@@ -71,11 +70,15 @@ struct SettingsView: View {
                 Button { goBack() } label: {
                     Image(systemName: "chevron.left")
                 }
+                .accessibilityLabel("Go Back")
+                .help("Go Back")
                 .disabled(!canGoBack)
 
                 Button { goForward() } label: {
                     Image(systemName: "chevron.right")
                 }
+                .accessibilityLabel("Go Forward")
+                .help("Go Forward")
                 .disabled(!canGoForward)
             }
         }
@@ -122,14 +125,16 @@ private struct SettingsSidebarView: View {
     var body: some View {
         List(selection: $selectedTab) {
             Section {
-                ForEach(SettingsTab.allCases) { tab in
+                ForEach(SettingsTab.allCases.filter { $0 != .general }) { tab in
                     Label {
                         Text(tab.title)
                     } icon: {
                         SidebarIcon(image: tab.icon)
                     }
-                    .foregroundStyle(.primary)
-                        .tag(tab)
+                    .padding(.vertical, 4)
+                    .badge(tab == .battery && ConfigStore.shared.lowBatteryAlertEnabled &&
+                           [.denied, .quiet, .undecided].contains(Notifier.shared.access) ? "!" : "")
+                    .tag(tab)
                 }
             } header: {
                 DeviceHeaderView(
@@ -139,6 +144,15 @@ private struct SettingsSidebarView: View {
                 )
             }
 
+            Section {
+                Label {
+                    Text(SettingsTab.general.title)
+                } icon: {
+                    SidebarIcon(image: SettingsTab.general.icon)
+                }
+                .padding(.vertical, 4)
+                .tag(SettingsTab.general)
+            }
         }
         .listStyle(.sidebar)
         .scrollEdgeEffectStyleSoftIfAvailable()
@@ -172,14 +186,15 @@ private struct DeviceHeaderView: View {
                 .interpolation(.high)
                 .antialiased(true)
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 24, height: 40)
+                .frame(width: 30, height: 50)
+                .accessibilityHidden(true)
                 .opacity(connected ? 1 : 0.35)
                 .saturation(connected ? 1 : 0)
             VStack(alignment: .leading, spacing: 3) {
                 Text(connected ? name : String(localized: "No mouse connected"))
                     .font(.headline)
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 HStack(spacing: 5) {
                     Circle()
                         .fill(statusColor)
@@ -188,6 +203,11 @@ private struct DeviceHeaderView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                }
+                if connected, let level = DeviceState.shared.batteryLevel {
+                    Label("\(level)%", systemImage: DeviceState.shared.batteryIconName)
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.primary)
                 }
             }
             Spacer(minLength: 0)

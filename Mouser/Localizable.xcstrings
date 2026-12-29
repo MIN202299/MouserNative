@@ -1,6 +1,29 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Software Update" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "软件更新"}}}},
+    "Check for Updates\u2026" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "检查更新…"}}}},
+    "View Release" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "查看新版本"}}}},
+    "Checks GitHub Releases only when requested." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "仅在你点击检查时访问 GitHub 发布页。"}}}},
+    "Checking for updates\u2026" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "正在检查更新…"}}}},
+    "Mouser is up to date." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "Mouser 已是最新版本。"}}}},
+    "Unable to check for updates. Try again later." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "无法检查更新，请稍后重试。"}}}},
+    "New version available: %@" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "有新版本可用：%@"}}}},
+    "Allow Notifications" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "允许通知"}}}},
+    "Send Test Notification" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "发送测试通知"}}}},
+    "Notifications" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "通知"}}}},
+    "Checking permission\u2026" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "正在检查权限…"}}}},
+    "Allow Mouser to send battery and action alerts." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "允许 Mouser 发送电量和操作提醒。"}}}},
+    "In System Settings \u2192 Notifications \u2192 Mouser, turn on Allow Notifications." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "前往「系统设置」→「通知」→ Mouser，打开「允许通知」。"}}}},
+    "In Notifications \u2192 Mouser, choose Banners or Alerts to see reminders." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "在「通知」→ Mouser 中选择横幅或提醒样式，以便看到弹窗。"}}}},
+    "Test submitted. If hidden, check Focus settings." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "已提交测试通知。如未看到，请检查专注模式。"}}}},
+    "Notifications are allowed." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "已允许通知。"}}}},
+    "Reading battery\u2026" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "正在读取电量…"}}}},
+    "Battery Settings" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "电量设置"}}}},
+    "Set Up Battery Notifications\u2026" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "设置电量通知…"}}}},
+    "This is a test of mouse battery notifications." : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "这是一条鼠标电量测试通知。"}}}},
+    "Go Back" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "后退"}}}},
+    "Go Forward" : {"localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "前进"}}}},
     "Low battery alert" : {
       "localizations" : {
         "zh-Hans" : {

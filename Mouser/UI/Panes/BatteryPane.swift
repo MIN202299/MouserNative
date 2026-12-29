@@ -5,6 +5,7 @@ struct BatteryPane: View {
     @State private var deviceState = DeviceState.shared
     @State private var config = ConfigStore.shared
     @State private var thresholdDraft: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Form {
@@ -14,7 +15,7 @@ struct BatteryPane: View {
                         Circle()
                             .stroke(Color.primary.opacity(0.08), lineWidth: 8)
                         Circle()
-                            .trim(from: 0, to: CGFloat(deviceState.batteryLevel ?? 0) / 100)
+                            .trim(from: 0, to: CGFloat(deviceState.connected ? deviceState.batteryLevel ?? 0 : 0) / 100)
                             .stroke(batteryColor.gradient, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Image(systemName: deviceState.batteryCharging ? "bolt.fill" : "computermouse.fill")
@@ -22,10 +23,14 @@ struct BatteryPane: View {
                             .foregroundStyle(deviceState.batteryLevel == nil ? Color.secondary : batteryColor)
                     }
                     .frame(width: 76, height: 76)
-                    .animation(.easeOut(duration: 0.6), value: deviceState.batteryLevel)
+                    .accessibilityHidden(true)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: deviceState.batteryLevel)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        if let level = deviceState.batteryLevel {
+                        if deviceState.connected {
+                            Text(deviceState.deviceName).font(.headline)
+                        }
+                        if deviceState.connected, let level = deviceState.batteryLevel {
                             Text("\(level)%")
                                 .font(.system(size: 34, weight: .bold, design: .rounded))
                                 .monospacedDigit()
@@ -38,7 +43,7 @@ struct BatteryPane: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         } else {
-                            Text(String(localized: "No mouse connected"))
+                            Text(deviceState.connected ? String(localized: "Reading battery…") : String(localized: "No mouse connected"))
                                 .font(.headline)
                                 .foregroundStyle(.secondary)
                         }
@@ -51,17 +56,12 @@ struct BatteryPane: View {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
+                    .accessibilityLabel(String(localized: "Refresh"))
                     .help(String(localized: "Refresh"))
                     .buttonStyle(.borderless)
                     .disabled(!deviceState.connected)
                 }
                 .padding(.vertical, 8)
-            }
-
-            Section {
-                BatteryHistoryChart()
-            } header: {
-                Text(String(localized: "Battery History"))
             }
 
             Section {
@@ -85,6 +85,10 @@ struct BatteryPane: View {
                 }
                 .toggleStyle(.switch)
 
+                if config.lowBatteryAlertEnabled {
+                    NotificationAccessRow()
+                }
+
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(String(localized: "Alert when battery is at or below"))
@@ -100,8 +104,7 @@ struct BatteryPane: View {
                             set: { thresholdDraft = $0.rounded() }
                         ),
                         in: Double(LowBatteryAlertTracker.thresholdRange.lowerBound)...Double(LowBatteryAlertTracker.thresholdRange.upperBound),
-                        step: 1,
-                        label: { EmptyView() },
+                        label: { Text("Low battery alert") },
                         minimumValueLabel: { Image(systemName: "battery.0").foregroundStyle(.secondary) },
                         maximumValueLabel: { Image(systemName: "battery.50").foregroundStyle(.secondary) },
                         onEditingChanged: { editing in
@@ -116,8 +119,20 @@ struct BatteryPane: View {
                 }
                 .disabled(!config.lowBatteryAlertEnabled)
                 .onChange(of: config.lowBatteryAlertEnabled) {
-                    DeviceManager.shared.checkLowBattery()
+                    if config.lowBatteryAlertEnabled {
+                        Notifier.shared.requestAuthorizationIfNeeded()
+                    } else {
+                        DeviceManager.shared.checkLowBattery()
+                    }
                 }
+            } header: {
+                Text("Battery Settings")
+            }
+
+            Section {
+                BatteryHistoryChart()
+            } header: {
+                Text(String(localized: "Battery History"))
             }
         }
         .formStyle(.grouped)
@@ -126,10 +141,10 @@ struct BatteryPane: View {
     }
 
     private var batteryColor: Color {
-        guard let level = deviceState.batteryLevel else { return .secondary }
+        guard deviceState.connected, let level = deviceState.batteryLevel else { return .secondary }
         if deviceState.batteryCharging { return .green }
         switch level {
-        case ...20: return .red
+        case ...config.lowBatteryThreshold: return .red
         case ...40: return .orange
         default: return .green
         }
@@ -180,37 +195,48 @@ private struct BatteryHistoryChart: View {
                 VStack(spacing: 6) {
                     Image(systemName: "chart.xyaxis.line")
                         .font(.title2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                     Text(String(localized: "No history yet"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Text(String(localized: "Battery levels are recorded while Mouser is running."))
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, minHeight: 160)
             } else {
-                Chart(samples) { sample in
-                    AreaMark(
-                        x: .value("Time", sample.date),
-                        y: .value("Battery", sample.level)
-                    )
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [Color.green.opacity(0.28), Color.green.opacity(0.02)],
-                            startPoint: .top,
-                            endPoint: .bottom
+                Chart {
+                    if ConfigStore.shared.lowBatteryAlertEnabled {
+                        RuleMark(y: .value("Low battery alert", ConfigStore.shared.lowBatteryThreshold))
+                            .foregroundStyle(.orange)
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                            .annotation(position: .top, alignment: .trailing) {
+                                Text("\(ConfigStore.shared.lowBatteryThreshold)%")
+                                    .font(.caption.monospacedDigit())
+                            }
+                    }
+                    ForEach(samples) { sample in
+                        AreaMark(
+                            x: .value("Time", sample.date),
+                            y: .value("Battery", sample.level)
                         )
-                    )
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [Color.green.opacity(0.28), Color.green.opacity(0.02)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
 
-                    LineMark(
-                        x: .value("Time", sample.date),
-                        y: .value("Battery", sample.level)
-                    )
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(Color.green)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        LineMark(
+                            x: .value("Time", sample.date),
+                            y: .value("Battery", sample.level)
+                        )
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(Color.green)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    }
                 }
                 .chartXScale(domain: start...now)
                 .chartYScale(domain: 0...100)

@@ -21,7 +21,7 @@ final class DeviceManager {
     private var wheelIndex: UInt8?
 
     private var batteryTimer: Timer?
-    private var lowBatteryTracker = LowBatteryAlertTracker()
+    private let batteryDelivery = BatteryAlertDelivery()
     private var divertedCIDs = Set<UInt16>()
     private var attemptedDevices = Set<ObjectIdentifier>()
     private var connecting = false
@@ -309,15 +309,25 @@ final class DeviceManager {
 
     /// Re-evaluates the low-battery alert; also called when the user changes the threshold.
     func checkLowBattery() {
-        let state = DeviceState.shared
         let config = ConfigStore.shared
-        guard state.connected, let level = state.batteryLevel, config.lowBatteryAlertEnabled else { return }
-        if let alert = lowBatteryTracker.evaluate(
-            level: level,
-            charging: state.batteryCharging,
-            threshold: config.lowBatteryThreshold
-        ) {
-            Notifier.shared.notifyLowBattery(alert, deviceName: state.deviceName)
+        guard config.lowBatteryAlertEnabled else {
+            batteryDelivery.reset()
+            return
+        }
+        Task {
+            let notifier = Notifier.shared
+            let state = DeviceState.shared
+            await batteryDelivery.check {
+                guard config.lowBatteryAlertEnabled, state.connected,
+                      let level = state.batteryLevel else { return nil }
+                return .init(level: level, charging: state.batteryCharging,
+                             threshold: config.lowBatteryThreshold)
+            } permitted: {
+                await notifier.refresh()
+                return notifier.canDeliver
+            } submit: { alert in
+                try await notifier.notifyLowBattery(alert, deviceName: state.deviceName)
+            }
         }
     }
 
